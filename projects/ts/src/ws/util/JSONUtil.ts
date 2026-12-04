@@ -130,7 +130,7 @@ export const compressJSON = (value: any) => {
                 break;
 
             case 'number':
-                if (Number.isInteger(val)) {
+                if (Number.isInteger(val) && val <= 2147483647 && val >= -2147483648) {
                     typeList.push(JSONType.INT);
                     payload.push(...convertVarInt(mapZigZag(val)));
                 } else {
