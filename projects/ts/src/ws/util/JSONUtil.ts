@@ -17,7 +17,7 @@ import { splitArray } from "./BufferUtil";
 // private here so the shared compression utility only contains schema framing.
 const compressBools = (values: boolean[]) => values.reduce((byte, value, index) => byte | (Number(value) << (7 - index)), 0);
 const decompressBools = (byte: number) => Array.from({ length: 8 }, (_, index) => (byte & (1 << (7 - index))) !== 0);
-const mapZigZag = (value: number) => (value << 1) ^ (value >> 31);
+const mapZigZag = (value: number) => ((value << 1) ^ (value >> 31)) >>> 0;
 const demapZigZag = (value: number) => (value >>> 1) ^ -(value & 1);
 const bytesToBits = (bytes: ArrayLike<number>) => Array.from(bytes, byte => byte.toString(2).padStart(8, "0")).join("");
 const bitsToBytes = (bits: string) => new Uint8Array(bits.match(/.{1,8}/g)?.map(byte => parseInt(byte.padEnd(8, "0"), 2)) ?? []);
