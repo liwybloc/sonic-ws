@@ -263,6 +263,8 @@ export async function processPacket(
 
         values = packet.prepareSend(values, id);
 
+        console.log(values);
+
         if (packet.autoFlatten && packet.object && !packet.fields) {
             values = FlattenData(values[0]);
         } else {

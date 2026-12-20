@@ -75,6 +75,7 @@ enum JSONType {
     STRING = 4,
     ARRAY = 5,
     OBJECT = 6,
+    UNDEFINED = 7,
 }
 
 const encodeString = (str: string) => {
@@ -124,6 +125,10 @@ export const compressJSON = (value: any) => {
                 typeList.push(JSONType.NULL);
                 break;
 
+            case 'undefined':
+                typeList.push(JSONType.UNDEFINED);
+                break;
+
             case 'boolean':
                 typeList.push(JSONType.BOOL);
                 bools.push(val);
@@ -167,7 +172,7 @@ export const compressJSON = (value: any) => {
             }
 
             default:
-                throw new Error('Unsupported type');
+                throw new Error('Unsupported type: ' + type);
         }
     };
 
@@ -215,6 +220,7 @@ export const decompressJSON = (bytes: Uint8Array) => {
         const type = typeList[typeIndex++];
         switch (type) {
             case JSONType.NULL: return null;
+            case JSONType.UNDEFINED: return undefined;
             case JSONType.BOOL: return boolStream[boolIndex++];
             case JSONType.INT: {
                 const [off, n] = readVarInt(bytes, offset);

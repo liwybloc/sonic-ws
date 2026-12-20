@@ -303,11 +303,14 @@ export class Packet<
     /** Converts ergonomic application values into the existing positional wire model. */
     public prepareSend(values: any[], stateKey: number = -1): any[] {
         if (this.object) {
-            if (this.autoFlatten && this.fields) {
-                if (values.length !== 1 || !Array.isArray(values[0]))
-                    throw new Error(`Packet "${this.tag}" autoTranspose requires one array of records`);
-                const rows = values[0].map((row: any) => this.assertRecord(row, "autoTranspose"));
-                return this.fields.map((_, column) => rows.map((row: any[]) => row[column]));
+            if(this.fields) {
+                if (this.autoFlatten) {
+                    if (values.length !== 1 || !Array.isArray(values[0]))
+                        throw new Error(`Packet "${this.tag}" autoTranspose requires one array of records`);
+                    const rows = values[0].map((row: any) => this.assertRecord(row, "autoTranspose"));
+                    return this.fields.map((_, column) => rows.map((row: any[]) => row[column]));
+                }
+                return this.fields.map((key) => values[0][key]);
             }
             return values;
         }

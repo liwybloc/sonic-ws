@@ -10,9 +10,12 @@ const {
 	wss,
 } = await import("./server.js");
 
+wss.setClientRateLimit(0);
+wss.setServerRateLimit(0);
+
 const CLIENT_COUNT = 2;
-const TICKS = 600;
-const TICK_MS = 50;
+const TICKS = 6000;
+const TICK_MS = 5;
 const POSITION_TOLERANCE = 0.075;
 const ANGLE_TOLERANCE = 0.002;
 
@@ -49,6 +52,7 @@ function applyUpdate(target, data) {
 
 async function connectClient(name, url) {
 	const ws = new SonicWS(url);
+
 	const state = {
 		name,
 		ws,
