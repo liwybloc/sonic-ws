@@ -12,7 +12,7 @@
  */
 
 import { PacketHolder } from "./PacketHolder";
-import { ConvertType, Packet, PacketSchema, ValidatorFunction } from "../../packets/Packets";
+import { ConvertType, Packet, ValidatorFunction } from "../../packets/Packets";
 import { PacketType } from "../../packets/PacketType";
 import { EnumPackage } from "../enums/EnumType";
 import { EMPTY_UINT8, MAX_USHORT } from "./CompressionUtil";
@@ -20,6 +20,7 @@ import { SendQueue } from "../../PacketProcessor";
 import { hashValue } from "./HashUtil";
 import { PacketConstructor, RegisterPacketConstructor } from "./metadata/ConstructorRegistry";
 import { VariantPermutation } from "./VariantPermutation";
+import { PacketSchema } from "../../packets/PacketSchema";
 
 export type ProcessedPacket = [code: number, data: Uint8Array, packet: Packet<any>];
 

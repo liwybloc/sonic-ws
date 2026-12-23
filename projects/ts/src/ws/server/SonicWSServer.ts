@@ -27,7 +27,7 @@ import {
     PacketTags,
     processPacket,
 } from "../util/packets/PacketUtils";
-import { Packet, PacketSchema } from "../packets/Packets";
+import { Packet } from "../packets/Packets";
 import { PacketType } from "../packets/PacketType";
 import { MiddlewareHolder, SendQueue, ServerMiddleware } from "../PacketProcessor";
 import { setHashFunc } from "../util/packets/HashUtil";

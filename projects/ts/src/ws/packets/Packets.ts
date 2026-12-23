@@ -13,13 +13,10 @@
 
 // packet metadata stays JSON for forward-compatible schema extensions
 
-import { DefineEnum } from "../util/enums/EnumHandler";
-import { EnumPackage, TYPE_CONVERSION_MAP } from "../util/enums/EnumType";
+import { EnumPackage } from "../util/enums/EnumType";
 import { SonicWSConnection } from "../server/SonicWSConnection";
-import { compressBools, convertVarInt, decompressBools, readVarInt } from "../util/packets/CompressionUtil";
-import { ArguableType, UnFlattenData } from "../util/packets/PacketUtils";
+import { UnFlattenData } from "../util/packets/PacketUtils";
 import { PacketType } from "./PacketType";
-import { processCharCodes, as8String } from "../util/StringUtil";
 import {
     decodeNative,
     decodeNativeObject,
@@ -32,15 +29,18 @@ import {
 } from "../../native/wrapper";
 import { compressJSON, decompressJSON } from "../util/JSONUtil";
 import { resolvePacketConstructor } from "../util/packets/metadata/ConstructorRegistry";
+import { PacketSchema } from "./PacketSchema";
+import { PacketSerial } from "./PacketSerial";
 
 export type ValidatorFunction<Packet = unknown> = ((socket: SonicWSConnection<any, any>, ...values: any) => boolean) | null;
 
 export type ConvertType<T> = T extends EnumPackage ? PacketType.ENUMS : T;
-type ImpactType<T extends (PacketType | readonly PacketType[]), K> = T extends readonly PacketType[] ? K[] : K;
+export type ImpactType<T extends (PacketType | readonly PacketType[]), K> = T extends readonly PacketType[] ? K[] : K;
 
 export class Packet<
     T extends (PacketType | readonly PacketType[]),
     PS extends PacketSchema<T> = PacketSchema<T>,
+    Async extends boolean = false,
 > {
     public defaultEnabled: boolean;
 
@@ -73,7 +73,7 @@ export class Packet<
 
     public readonly rateLimit: number;
 
-    public readonly async: boolean;
+    public readonly async: Async;
     public readonly rereference: boolean;
     public readonly gzipCompression: boolean;
 
@@ -81,7 +81,7 @@ export class Packet<
     public readonly client: boolean;
     
     public processReceive: (data: Uint8Array, validationResult: any) => any;
-    public processSend: (data: any[]) => Uint8Array | Promise<Uint8Array>;
+    public processSend: (data: any[]) => Async extends true ? Promise<Uint8Array> : Uint8Array;
     public validate: (data: Uint8Array) => Promise<[Uint8Array, boolean]>;
     public customValidator: ValidatorFunction<this>;
     lastReceived: Record<number, any> = {};
@@ -94,7 +94,7 @@ export class Packet<
         this.defaultEnabled = enabled;
         this.client = client;
         
-        this.async           = schema.async;
+        this.async           = schema.async as Async;
         this.enumData        = schema.enumData;
         this.rateLimit       = schema.rateLimit;
         this.dontSpread      = schema.dontSpread;
@@ -136,7 +136,7 @@ export class Packet<
             };
             this.processReceive = data => decodeNativeObject(nativeSchema, data).map((field, index) =>
                 this.type[index] === PacketType.JSON ? decompressJSON(field as Uint8Array) : field);
-            this.processSend = data => {
+            this.processSend = (data => {
                 let enumIndex = 0;
                 const nativeData = data.map((field, index) => {
                     if (this.type[index] === PacketType.JSON) return compressJSON(field);
@@ -150,7 +150,7 @@ export class Packet<
                     });
                 });
                 return encodeNativeObject(nativeSchema, nativeData);
-            };
+            }) as typeof this.processSend;
             this.validate = async data => {
                 validateNativeObject(nativeSchema, data);
                 const fields = decodeNativeObject(nativeSchema, data);
@@ -173,7 +173,7 @@ export class Packet<
             this.processReceive = data => this.type === PacketType.JSON
                 ? decompressJSON(data)
                 : decodeNative(this.type, data, this.dataMax, enumData);
-            this.processSend = data => {
+            this.processSend = (data => {
                 let encoded: Uint8Array;
                 if (this.type === PacketType.JSON) encoded = compressJSON(data);
                 else if (this.type === PacketType.ENUMS) encoded = Uint8Array.from(data);
@@ -183,7 +183,7 @@ export class Packet<
                     encoded = encodeNative(this.type, input, enumData);
                 }
                 return this.gzipCompression && this.dataBatching === 0 ? deflateNative(encoded) : encoded;
-            };
+            }) as typeof this.processSend;
             this.validate = async data => {
                 const decoded = this.gzipCompression && this.dataBatching === 0 ? inflateNative(data) : data;
                 if (this.type === PacketType.JSON) {
@@ -425,290 +425,15 @@ export class Packet<
 
     /** Serializes this packet definition for schema negotiation. */
     public serialize(): number[] {
-        const metadata = new TextEncoder().encode(JSON.stringify({
-            schema: this.fields,
-            quantized: this.quantized,
-            min: this.valueMin,
-            max: this.valueMax,
-            group: this.parent !== undefined ? {
-                parent: this.parent,
-                variant: this.variant ?? "",
-                isParent: this.isParent,
-                permutation: this.permutationValues,
-            } : undefined,
-            constructor: this.constructorName,
-            replay: this.replay || undefined,
-        }));
-
-        // shared fields precede the shape-specific range and type data
-        const sharedData: number[] = [
-            this.tag.length,
-            ...processCharCodes(this.tag),
-            compressBools([this.dontSpread, this.async, this.object, this.autoFlatten, this.gzipCompression, this.rereference]),
-            ...convertVarInt(metadata.length),
-            ...metadata,
-            this.dataBatching,
-            this.enumData.length,
-            ...this.enumData.flatMap(enumPackage => enumPackage.serialize()),
-        ];
-
-        if (!this.object) {
-            return [
-                ...sharedData,
-                ...convertVarInt(this.dataMax as number),
-                ...convertVarInt(this.dataMin as number),
-                this.type as PacketType,
-            ];
-        }
-
-        return [
-            ...sharedData,
-            this.maxSize,
-            ...(this.dataMax as number[]).flatMap(convertVarInt),
-            ...(this.dataMin as number[]).flatMap(convertVarInt),
-            ...(this.type as PacketType[]),
-        ];
-    }
-
-    private static readVarInts(data: Uint8Array, offset: number, size: number): [res: number[], offset: number] {
-        const values: number[] = [];
-
-        for (let index = 0; index < size; index++) {
-            const [nextOffset, value] = readVarInt(data, offset);
-            offset = nextOffset;
-            values.push(value);
-        }
-
-        return [values, offset];
+        return PacketSerial.serialize(this);
     }
 
     public static deserialize(data: Uint8Array, offset: number, client: boolean): [packet: Packet<any, any>, offset: number] {
-        const beginningOffset = offset;
-
-        const tagLength = data[offset++];
-        const tag = as8String(data.slice(offset, offset += tagLength));
-
-        const [dontSpread, async, isObject, autoFlatten, gzipCompression, rereference] = decompressBools(data[offset++]);
-
-        const [metadataOffset, metadataLength] = readVarInt(data, offset);
-        offset = metadataOffset;
-
-        const metadataBytes = data.slice(offset, offset += metadataLength);
-        const metadata = JSON.parse(new TextDecoder().decode(metadataBytes)) as {
-            schema?: string[];
-            quantized?: { scale: number; trackError?: boolean };
-            min?: number;
-            max?: number;
-            group?: { parent: string; variant: string; isParent: boolean; permutation?: string[] };
-            constructor?: string;
-            replay?: boolean;
-        };
-
-        const fields = Array.isArray(metadata.schema) ? metadata.schema : undefined;
-        const quantized = metadata.quantized && typeof metadata.quantized.scale === "number"
-            ? metadata.quantized
-            : undefined;
-        const valueMin = typeof metadata.min === "number" ? metadata.min : undefined;
-        const valueMax = typeof metadata.max === "number" ? metadata.max : undefined;
-        const group = metadata.group && typeof metadata.group.parent === "string" ? metadata.group : undefined;
-        const constructorName = typeof metadata.constructor === "string" ? metadata.constructor : undefined;
-
-        const dataBatching = data[offset++];
-        const enumLength = data[offset++];
-        const enums: EnumPackage[] = [];
-
-        for (let enumIndex = 0; enumIndex < enumLength; enumIndex++) {
-            const enumTagLength = data[offset++];
-            const enumTag = as8String(data.slice(offset, offset += enumTagLength));
-            const valueCount = data[offset++];
-            const values = [];
-
-            for (let valueIndex = 0; valueIndex < valueCount; valueIndex++) {
-                const valueLength = data[offset++];
-                const valueType = data[offset++];
-                const value = as8String(data.slice(offset, offset += valueLength));
-                values.push(TYPE_CONVERSION_MAP[valueType](value));
-            }
-
-            enums.push(DefineEnum(enumTag, values));
-        }
-
-        if (isObject) {
-            const size = data[offset++];
-
-            const [dataMaxes, maxOffset] = this.readVarInts(data, offset, size);
-            offset = maxOffset;
-
-            const [dataMins, minOffset] = this.readVarInts(data, offset, size);
-            offset = minOffset;
-
-            const types = Array.from(data.slice(offset, offset += size)) as PacketType[];
-            let enumIndex = 0;
-            const finalTypes: ArguableType[] = types.map(type =>
-                type === PacketType.ENUMS ? enums[enumIndex++] : type);
-
-            const schema = new PacketSchema<readonly PacketType[]>(
-                true,
-                finalTypes,
-                async,
-                dataMins,
-                dataMaxes,
-                -1,
-                dontSpread,
-                autoFlatten,
-                false,
-                dataBatching,
-                -1,
-                gzipCompression,
-                fields,
-                undefined,
-                undefined,
-                undefined,
-                group,
-                constructorName,
-                metadata.replay === true,
-            );
-
-            return [
-                new Packet(tag, schema, null, false, client),
-                offset - beginningOffset,
-            ];
-        }
-
-        const [maxOffset, dataMax] = readVarInt(data, offset);
-        offset = maxOffset;
-
-        const [minOffset, dataMin] = readVarInt(data, offset);
-        offset = minOffset;
-
-        const type = data[offset++] as PacketType;
-        const finalType = type === PacketType.ENUMS ? enums[0] : type;
-
-        const schema = new PacketSchema<PacketType>(
-            false,
-            finalType,
-            async,
-            dataMin,
-            dataMax,
-            -1,
-            dontSpread,
-            autoFlatten,
-            rereference,
-            dataBatching,
-            -1,
-            gzipCompression,
-            fields,
-            quantized,
-            valueMin,
-            valueMax,
-            group,
-            constructorName,
-            metadata.replay === true,
-        );
-        
-        return [
-            new Packet(tag, schema, null, false, client),
-            offset - beginningOffset,
-        ];
+        return PacketSerial.deserialize(data, offset, client);
     }
     
     public static deserializeAll(data: Uint8Array, client: boolean): Packet<any, any>[] {
-        const packets: Packet<any, any>[] = [];
-
-        let offset = 0;
-        while (offset < data.length) {
-            const [packet, length] = this.deserialize(data, offset, client);
-            packets.push(packet);
-            offset += length;
-        }
-
-        return packets;
-    }
-}
-
-function convertType(type: ArguableType, enumData: EnumPackage[]): PacketType {
-    if (!(type instanceof EnumPackage)) return type;
-
-    enumData.push(type);
-    return PacketType.ENUMS;
-}
-
-export class PacketSchema<T extends (PacketType | readonly PacketType[])> {
-    public type: ImpactType<T, PacketType>;
-    public enumData: EnumPackage[] = [];
-
-    public dataMax: ImpactType<T, number>;
-    public dataMin: ImpactType<T, number>;
-
-    public dataBatching: number;
-    public maxBatchSize: number;
-
-    public rateLimit: number;
-
-    public dontSpread: boolean = false;
-    public autoFlatten: boolean = false;
-
-    public async: boolean = false;
-    public rereference: boolean = false;
-    public gzipCompression: boolean = false;
-
-    public object: boolean;
-    public fields?: readonly string[];
-    public quantized?: { scale: number; trackError?: boolean };
-    public valueMin?: number;
-    public valueMax?: number;
-    public group?: { parent: string; variant: string; isParent: boolean; permutation?: string[] };
-    public constructorName?: string;
-    public replay: boolean;
-
-    constructor(
-        object: boolean,
-        type: ImpactType<T, ArguableType>,
-        async: boolean,
-        dataMin: ImpactType<T, number>,
-        dataMax: ImpactType<T, number>,
-        rateLimit: number,
-        dontSpread: boolean,
-        autoFlatten: boolean,
-        rereference: boolean,
-        dataBatching: number,
-        maxBatchSize: number,
-        gzipCompression: boolean,
-        fields?: readonly string[],
-        quantized?: { scale: number; trackError?: boolean },
-        valueMin?: number,
-        valueMax?: number,
-        group?: { parent: string; variant: string; isParent: boolean; permutation?: string[] },
-        constructorName?: string,
-        replay: boolean = false,
-    ) {
-        this.object = object;
-        this.async = async;
-        this.dataMin = dataMin;
-        this.dataMax = dataMax;
-        this.rateLimit = rateLimit;
-        this.dontSpread = dontSpread;
-        this.autoFlatten = autoFlatten;
-        this.rereference = rereference;
-        this.dataBatching = dataBatching;
-        this.maxBatchSize = maxBatchSize;
-        this.gzipCompression = gzipCompression;
-        this.fields = fields ? [...fields] : undefined;
-        this.quantized = quantized ? { ...quantized } : undefined;
-        this.valueMin = valueMin;
-        this.valueMax = valueMax;
-        this.group = group ? { ...group } : undefined;
-        this.constructorName = constructorName;
-        this.replay = replay;
-
-        this.type = (
-            object
-                ? (type as ArguableType[]).map(value => convertType(value, this.enumData))
-                : convertType(type as ArguableType, this.enumData)
-        ) as ImpactType<T, PacketType>;
+        return PacketSerial.deserializeAll(data, client);
     }
 
-    testObject<PST extends PacketSchema<T>>(packet: Packet<PacketType | readonly PacketType[], PST>): packet is Packet<PacketType[], PacketSchema<PacketType[]>> {
-        return this.object;
-    }
 }

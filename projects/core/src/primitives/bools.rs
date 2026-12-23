@@ -24,11 +24,13 @@ pub fn encode(values: &[bool]) -> Vec<u8> {
 }
 
 pub fn decode(bytes: &[u8], count: usize) -> Vec<bool> {
+    eprintln!("bools::decode: bytes={}, count={}", bytes.len(), count);
+
+    let count = count.min(bytes.len().saturating_mul(8));
+
     (0..count)
         .map(|index| {
-            bytes
-                .get(index / 8)
-                .is_some_and(|byte| byte & (1 << (7 - index % 8)) != 0)
+            bytes[index / 8] & (1 << (7 - index % 8)) != 0
         })
         .collect()
 }

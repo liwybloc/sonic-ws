@@ -60,6 +60,37 @@ assert.deepEqual(
     "JS batch framing fast path diverged from the Rust/WASM reference",
 );
 
+for (const noDataRange of [false, true]) {
+    const packet = CreateObjPacket({
+        tag: `boolean-codec-${noDataRange}`,
+        types: [PacketType.BOOLEANS],
+        dataMaxes: [8],
+        dataMins: [8],
+        noDataRange,
+        gzipCompression: false,
+    });
+
+    const flags = [false, true, false, true, false, true, false, true];
+    const encoded = await packet.processSend([flags]);
+    const label = `BOOLEANS (noDataRange=${noDataRange})`;
+
+    console.log(`${label}: encoded ${encoded.length} bytes`);
+
+    assert(encoded.length <= 16, `${label}: excessive encoded size`);
+
+    console.log("Raw encoded bytes:", [...encoded]);
+    console.log("Schema bounds:", packet.dataMin, packet.dataMax);
+
+    const decoded = packet.processReceive(encoded, null);
+
+    console.log(`${label}: decoded ${decoded[0].length} booleans`);
+
+    assert.equal(decoded[0].length, flags.length, `${label}: incorrect boolean count`);
+    assert.deepEqual(decoded, [flags], `${label}: roundtrip mismatch`);
+
+    console.log(`ok - ${label}`);
+}
+
 class C2SMovement {
     constructor({ x, y, z }) { this.x = x; this.y = y; this.z = z; }
 }
@@ -446,7 +477,11 @@ try {
     assert(constructedPacket.finishReceive([1, 2, 3]) instanceof C2SMovement);
     const replayedPacket = CreatePacket({ tag: "replayed", type: PacketType.VARINT, replay: true });
     assert.equal(replayedPacket.replay, true);
-    assert(Buffer.from(replayedPacket.serialize()).includes(Buffer.from('"replay":true')));
+    const serializedReplay = Uint8Array.from(replayedPacket.serialize());
+    const [restoredReplay, consumed] = replayedPacket.constructor.deserialize(serializedReplay, 0, false);
+
+    assert.equal(restoredReplay.replay, true);
+    assert.equal(consumed, serializedReplay.length);
     assert.throws(() => CreatePacket({ tag: "invalid-replay", replay: true, dataBatching: 1 }), /replay.*batching/i);
     const manifest = LoadPacketManifest(CreatePacketManifest({ clientPackets: [mapped], serverPackets: [replayedPacket] }));
     assert.deepEqual(manifest.clientPackets.map(value => value.tag), ["mapped"]);
