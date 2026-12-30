@@ -1,3 +1,13 @@
+# Copyright (c) 2026 Lily (liwybloc)
+#
+# Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+# or inclusion in a paid product or service is prohibited without prior
+# written permission from the copyright holder.
+#
+# See the LICENSE file in the project root for the full license terms.
+#
+# License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+
 name: TypeScript adapters
 
 on:
@@ -58,11 +68,11 @@ jobs:
         with:
           workspaces: projects/core
       - uses: taiki-e/install-action@wasm-pack
-      - run: npm ci
+      - run: npm ci --include=dev --bin-links
         working-directory: projects/ts
       - run: npm run build_node
         working-directory: projects/ts
-      - run: npm ci
+      - run: npm ci --include=dev --bin-links
         working-directory: projects/adapters-ts/postgres
       - run: npm run typecheck
         working-directory: projects/adapters-ts/postgres
@@ -72,7 +82,7 @@ jobs:
         working-directory: projects/adapters-ts/postgres
       - run: node tests/test2.js
         working-directory: projects/adapters-ts/postgres
-      - run: npm ci
+      - run: npm ci --include=dev --bin-links
         working-directory: projects/adapters-ts/redis
       - run: npm run typecheck
         working-directory: projects/adapters-ts/redis

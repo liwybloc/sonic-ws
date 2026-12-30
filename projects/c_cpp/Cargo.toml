@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Lily (liwybloc)
+#
+# Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+# or inclusion in a paid product or service is prohibited without prior
+# written permission from the copyright holder.
+#
+# See the LICENSE file in the project root for the full license terms.
+#
+# License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+
+[package]
+name = "sonic-ws-native"
+version = "2.4.0"
+edition = "2024"
+description = "Internal native transport and codec bridge for SonicWS"
+license-file = "../../LICENSE"
+repository = "https://github.com/liwybloc/sonic-ws"
+
+[lib]
+name = "sonic_ws_native"
+path = "src/lib.rs"
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+sonic-ws-core = { path = "../core" }
+futures-util = { version = "=0.3.31", features = ["sink"] }
+tokio = { version = "=1.43.0", features = ["macros", "net", "rt-multi-thread", "sync", "time", "io-util"] }
+tokio-tungstenite = { version = "=0.20.1", features = ["rustls-tls-webpki-roots"] }

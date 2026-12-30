@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 use std::time::{Duration, Instant};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -644,7 +656,7 @@ impl Default for ClientConfig {
 }
 
 impl Client {
-    /// Connects, verifies protocol v25, and completes schema negotiation.
+    /// Connects, verifies protocol v26, and completes schema negotiation.
     pub async fn connect(url: impl AsRef<str>) -> Result<Connection> {
         Self::connect_with_config(url, ClientConfig::default()).await
     }

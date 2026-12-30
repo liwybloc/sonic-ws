@@ -15,6 +15,7 @@
 #include <string>
 
 #include "Types.hpp"
+#include "Packet.hpp"
 #include "../util/Substitution.hpp"
 
 namespace sonic_ws::packets {
@@ -25,18 +26,20 @@ namespace sonic_ws::packets {
         int,
         std::int64_t,
         double,
-        bool
+        bool,
+        PacketItems
     >;
 
-    struct Packet {
+    struct PacketSchema {
 
         std::string tag;
         types::Type type = types::NONE;
 
         int data_max = 1;
         int data_min = 1;
+        PacketItems enum_values;
 
-        explicit Packet(const PacketProperties& properties);
+        explicit PacketSchema(const PacketProperties& properties);
 
     };
 

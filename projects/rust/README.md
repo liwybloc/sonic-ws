@@ -1,6 +1,6 @@
 # SonicWS for Rust
 
-The Rust package is a native Tokio client and server for SonicWS protocol 25. It uses `sonic-ws-core` directly, so it does not require WebAssembly or a platform-specific shared library.
+The Rust package is a native Tokio client and server for SonicWS protocol 26. It uses `sonic-ws-core` directly, so it does not require WebAssembly or a platform-specific shared library.
 
 ## Current API
 

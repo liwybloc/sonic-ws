@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 use sonic_ws::{
     EnumPackage, EnumValue, Packet, PacketRegistry, PacketType, SonicValue, VariantPermutation,
     packet_group, permutation_packet_group,
@@ -10,6 +22,20 @@ fn record(entries: &[(&str, SonicValue)]) -> SonicValue {
             .map(|(key, value)| ((*key).into(), value.clone()))
             .collect(),
     )
+}
+
+#[test]
+fn reads_typescript_handshake_schema() {
+    let corpus: serde_json::Value =
+        serde_json::from_str(include_str!("../../../protocol/golden-vectors.json")).unwrap();
+    let hex = corpus["pingSchemaHex"].as_str().unwrap();
+    let bytes = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect::<Vec<_>>();
+    let registry = PacketRegistry::deserialize(&bytes).unwrap();
+    assert_eq!(registry.len(), 1);
+    assert!(registry.by_tag("ping").is_some());
 }
 
 #[test]

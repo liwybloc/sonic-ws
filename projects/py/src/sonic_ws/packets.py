@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from .variant_permutation import VariantPermutation
 from typing import Any, Callable, Sequence
 import warnings
-import json
 import math
 from .packet_type import PacketType
 from .enums import EnumPackage, Undefined, define_enum
@@ -443,128 +442,61 @@ class Packet:
         return result
 
     def serialize(self) -> bytes:
-        flags = [
-            self.dont_spread,
-            self.asynchronous,
-            self.object,
-            self.auto_flatten,
-            self.gzip_compression,
-            self.rereference,
-        ]
-        flag_byte = sum(int(v) << (7 - i) for i, v in enumerate(flags))
-        tag = self.tag.encode("latin1")
-        group = None
+        metadata = {"enums": [list(enum.serialize()) for enum in self.enum_data]}
         if self.group_parent is not None:
-            group = {
+            metadata["group"] = {
                 "parent": self.group_parent,
                 "variant": self.group_variant or "",
                 "isParent": self.is_parent,
-                "permutation": self.permutation_values,
             }
+            if self.permutation_values is not None:
+                metadata["group"]["permutation"] = list(self.permutation_values)
 
-        metadata = json.dumps(
-            {
-                "schema": self.schema,
-                "quantized": self.quantized,
-                "min": self.value_min,
-                "max": self.value_max,
-                "group": group,
-                "constructor": self.constructor_name,
-                "replay": self.replay or None,
-            },
-            separators=(",", ":"),
-        ).encode()
-        shared = (
-            bytes([len(tag)])
-            + tag
-            + bytes([flag_byte])
-            + varint(len(metadata))
-            + metadata
-            + bytes([self.data_batching, len(self.enum_data)])
-            + b"".join(e.serialize() for e in self.enum_data)
-        )
-        if not self.object:
-            return (
-                shared
-                + varint(self.data_maxes[0])
-                + varint(self.data_mins[0])
-                + bytes([self.types[0]])
-            )
-        return (
-            shared
-            + bytes([len(self.types)])
-            + b"".join(map(varint, self.data_maxes))
-            + b"".join(map(varint, self.data_mins))
-            + bytes(self.types)
-        )
+        payload = _SCHEMA_PACKET.encode([
+            [self.tag],
+            [self.dont_spread, self.asynchronous, self.object, self.auto_flatten,
+             self.gzip_compression, self.rereference, self.replay,
+             bool(self.quantized and self.quantized.get("trackError"))],
+            [*self.data_mins, *self.data_maxes],
+            list(self.types),
+            [self.data_batching],
+            [metadata],
+            list(self.schema or ()),
+            _optional_values(self.constructor_name),
+            _optional_values(self.value_min),
+            _optional_values(self.value_max),
+            _optional_values(self.quantized["scale"] if self.quantized else None),
+        ])
+        return varint(len(payload)) + payload
 
     @classmethod
     def deserialize(cls, data: bytes, offset=0, client=True):
         start = offset
-        length = data[offset]
-        offset += 1
-        tag = data[offset : offset + length].decode("latin1")
-        offset += length
-        flags = data[offset]
-        offset += 1
-        dont, asynchronous, obj, auto, gzip, reref = [
-            bool(flags & (1 << (7 - i))) for i in range(6)
-        ]
-        offset, metadata_length = read_varint(data, offset)
-        metadata = json.loads(data[offset : offset + metadata_length])
-        offset += metadata_length
-        batching, enum_count = data[offset], data[offset + 1]
-        offset += 2
-        enums = []
-        for _ in range(enum_count):
-            length = data[offset]
-            offset += 1
-            name = data[offset : offset + length].decode("latin1")
-            offset += length
-            count = data[offset]
-            offset += 1
-            values = []
-            for _ in range(count):
-                length, kind = data[offset], data[offset + 1]
-                offset += 2
-                text = data[offset : offset + length].decode("latin1")
-                offset += length
-                values.append(
-                    text
-                    if kind == 0
-                    else (
-                        float(text)
-                        if kind == 1 and "." in text
-                        else (
-                            int(text)
-                            if kind == 1
-                            else (
-                                text == "true"
-                                if kind == 2
-                                else Undefined if kind == 3 else None
-                            )
-                        )
-                    )
-                )
-            enums.append(define_enum(name, values))
-        if obj:
-            size = data[offset]
-            offset += 1
-            maxes = []
-            mins = []
-            for target in (maxes, mins):
-                for _ in range(size):
-                    offset, value = read_varint(data, offset)
-                    target.append(value)
-            types = tuple(PacketType(v) for v in data[offset : offset + size])
-            offset += size
-        else:
-            offset, maximum = read_varint(data, offset)
-            offset, minimum = read_varint(data, offset)
-            types = (PacketType(data[offset]),)
-            offset += 1
-            mins = [minimum]
-            maxes = [maximum]
+        offset, length = read_varint(data, offset)
+        end = offset + length
+        if end > len(data):
+            raise ValueError("Invalid packet definition length")
+
+        (tags, flags, ranges, kinds, batches, metadata_values, fields,
+         constructors, value_mins, value_maxes, scales) = _SCHEMA_PACKET.decode(data[offset:end])
+        tag, = tags
+        batching, = batches
+        metadata, = metadata_values
+        if batching > 0x7fffffff:
+            raise ValueError("Invalid packet batching interval")
+
+        dont, asynchronous, obj, auto, gzip, reref, replay, track_error = flags
+        count = len(kinds)
+        if len(ranges) != count * 2 or (not obj and count != 1):
+            raise ValueError(f"Invalid packet shape: {tag}")
+        mins, maxes = ranges[:count], ranges[count:]
+        if any(not 0 <= lo <= hi <= MAX_DATA_MAX for lo, hi in zip(mins, maxes)):
+            raise ValueError(f"Invalid packet ranges: {tag}")
+        types = tuple(PacketType(kind) for kind in kinds)
+        enums = tuple(_deserialize_enum(bytes(package)) for package in metadata["enums"])
+        if len(enums) != types.count(PacketType.ENUMS):
+            raise ValueError(f"Invalid enum count: {tag}")
+        group = metadata.get("group") or {}
         return (
             cls(
                 tag=tag,
@@ -581,19 +513,72 @@ class Packet:
                 max_batch_size=0 if client else 10,
                 gzip_compression=gzip,
                 client=client,
-                schema=tuple(metadata["schema"]) if metadata.get("schema") else None,
-                quantized=metadata.get("quantized"),
-                value_min=metadata.get("min"),
-                value_max=metadata.get("max"),
-                group_parent=(metadata.get("group") or {}).get("parent"),
-                group_variant=(metadata.get("group") or {}).get("variant"),
-                is_parent=bool((metadata.get("group") or {}).get("isParent", False)),
-                permutation_values=tuple((metadata.get("group") or {}).get("permutation") or ()) or None,
-                constructor_name=metadata.get("constructor"),
-                replay=bool(metadata.get("replay", False)),
+                schema=tuple(fields) or None,
+                quantized={"scale": scales[0], "trackError": track_error} if scales else None,
+                value_min=next(iter(value_mins), None),
+                value_max=next(iter(value_maxes), None),
+                group_parent=group.get("parent"),
+                group_variant=group.get("variant"),
+                is_parent=bool(group.get("isParent", False)),
+                permutation_values=tuple(group.get("permutation") or ()) or None,
+                constructor_name=next(iter(constructors), None),
+                replay=replay,
             ),
-            offset - start,
+            end - start,
         )
+
+
+_SCHEMA_PACKET = Packet(
+    tag="__internal_schema",
+    types=(
+        PacketType.STRINGS_UTF16, PacketType.BOOLEANS, PacketType.VARINT,
+        PacketType.UBYTES, PacketType.UVARINT, PacketType.JSON,
+        PacketType.STRINGS_UTF16, PacketType.STRINGS_UTF16,
+        PacketType.DOUBLES, PacketType.DOUBLES, PacketType.DOUBLES,
+    ),
+    data_mins=(1, 8, 2, 1, 1, 1, 0, 0, 0, 0, 0),
+    data_maxes=(1, 8, 510, 255, 1, 1, MAX_DATA_MAX, 1, 1, 1, 1),
+    is_object=True,
+)
+
+
+def _optional_values(value):
+    return [] if value is None else [value]
+
+
+def _deserialize_enum(data):
+    offset = 0
+
+    def read(length):
+        nonlocal offset
+        end = offset + length
+        if end > len(data):
+            raise ValueError("Truncated serialized enum")
+        result = data[offset:end]
+        offset = end
+        return result
+
+    name = read(read(1)[0]).decode("latin1")
+    values = []
+    for _ in range(read(1)[0]):
+        length, kind = read(2)
+        text = read(length).decode("latin1")
+        if kind == 0:
+            value = text
+        elif kind == 1:
+            value = float(text) if any(char in text for char in ".eE") else int(text)
+        elif kind == 2:
+            value = text == "true"
+        elif kind == 3:
+            value = Undefined
+        elif kind == 4:
+            value = None
+        else:
+            raise ValueError("Invalid enum value type")
+        values.append(value)
+    if offset != len(data):
+        raise ValueError("Invalid serialized enum length")
+    return define_enum(name, values)
 
 
 def _settings(settings, kwargs):
@@ -630,8 +615,8 @@ def _common(s, *, default_gzip=False):
     batching = int(s.pop("dataBatching", s.pop("data_batching", 0)))
     max_batch = int(s.pop("maxBatchSize", s.pop("max_batch_size", 10)))
     rate = int(s.pop("rateLimit", s.pop("rate_limit", 0)))
-    if not 0 <= batching <= 255:
-        raise ValueError("dataBatching must fit in one byte (0..255)")
+    if not 0 <= batching <= 0x7fffffff:
+        raise ValueError("dataBatching must fit in a nonnegative signed 32-bit integer")
     if max_batch < 0:
         raise ValueError("maxBatchSize cannot be negative")
     if rate < 0:

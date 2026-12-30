@@ -137,10 +137,19 @@ test-site
 # browser output
 html*
 
+# C/C++
+projects/c_cpp/Cargo.lock
+projects/c_cpp/target/
+projects/c_cpp/cmake-*/
+projects/c_cpp/build*/
+projects/c_cpp/README.md
+projects/c_cpp/.idea
+
 # rust output
 *.node
 projects/ts/src/native/wasm/node/
 projects/ts/src/native/wasm/pkg/
+
 
 # Python bytecode and caches
 __pycache__/
@@ -189,3 +198,4 @@ benchmarks/node_modules/
 examples/3d-world/node_modules
 
 todo.txt
+add_license.sh

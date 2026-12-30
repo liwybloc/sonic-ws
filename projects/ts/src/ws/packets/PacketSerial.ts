@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 import { DefineEnum } from "../util/enums/EnumHandler";
 import { EnumPackage, TYPE_CONVERSION_MAP } from "../util/enums/EnumType";
 import { convertVarInt, readVarInt } from "../util/packets/CompressionUtil";
@@ -32,19 +44,20 @@ export class PacketSerial {
         return this._codec ??= CreateObjPacket({
             tag: "__internal_schema",
             types: [
-                PacketType.STRINGS,
+                PacketType.STRINGS_UTF16,
                 PacketType.BOOLEANS,
                 PacketType.VARINT,
                 PacketType.UBYTES,
                 PacketType.UVARINT,
                 PacketType.JSON,
-                PacketType.STRINGS,
-                PacketType.STRINGS,
-                PacketType.VARINT,
-                PacketType.VARINT,
+                PacketType.STRINGS_UTF16,
+                PacketType.STRINGS_UTF16,
+                PacketType.DOUBLES,
+                PacketType.DOUBLES,
                 PacketType.DOUBLES,
             ],
-            noDataRange: true,
+            dataMins: [1, 8, 2, 1, 1, 1, 0, 0, 0, 0, 0],
+            dataMaxes: [1, 8, 510, 255, 1, 1, 2048383, 1, 1, 1, 1],
             gzipCompression: false,
         });
     }

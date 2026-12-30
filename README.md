@@ -163,7 +163,7 @@ Full API documentation:
 - [Python](docs/py/README.md)
 - [Native Rust](projects/rust/README.md)
 - [Go](projects/go/README.md)
-- [Protocol version 25](docs/protocol.md)
+- [Protocol version 26](docs/protocol.md)
 - [Production defaults](docs/defaults.md)
 - [Authentication and recovery](docs/authentication.md)
 - [Inspector, generated types, conformance, and benchmarks](docs/tooling.md)

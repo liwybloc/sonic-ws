@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 use serde_json::{Map, Number, Value};
 use sonic_ws_core::SonicValue;
 
@@ -10,6 +22,7 @@ const FLOAT: u8 = 3;
 const STRING: u8 = 4;
 const ARRAY: u8 = 5;
 const OBJECT: u8 = 6;
+const UNDEFINED: u8 = 7;
 
 pub(crate) fn encode(value: &Value) -> Result<Vec<u8>> {
     let mut booleans = Vec::new();
@@ -191,7 +204,7 @@ fn decode_value(state: &mut DecodeState<'_>, depth: usize) -> Result<Value> {
         .ok_or_else(|| Error::Protocol("JSON type stream ended early".into()))?;
     state.type_index += 1;
     Ok(match kind {
-        NULL => Value::Null,
+        NULL | UNDEFINED => Value::Null,
         BOOL => {
             let value = *state
                 .bools

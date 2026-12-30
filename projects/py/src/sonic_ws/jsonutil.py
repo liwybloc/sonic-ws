@@ -119,7 +119,7 @@ def decompress_json(data: bytes) -> Any:
             raise ValueError("JSON value is too deep")
         kind = types[ti]
         ti += 1
-        if kind == 0:
+        if kind in (0, 7):  # null or JavaScript undefined
             return None
         if kind == 1:
             result = bools[bi]

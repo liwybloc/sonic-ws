@@ -1,9 +1,25 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { CreatePacket, PacketType } from "../dist/index.js";
+import { PacketSerial } from "../dist/ws/packets/PacketSerial.js";
 
 const corpus = JSON.parse(await readFile(new URL("../../../protocol/golden-vectors.json", import.meta.url)));
-assert.equal(corpus.protocolVersion, 25);
+assert.equal(corpus.protocolVersion, 26);
+
+const ping = CreatePacket({ tag: "ping", type: PacketType.UBYTES, dataMin: 1, dataMax: 1 });
+assert.equal(Buffer.from(PacketSerial.serialize(ping)).toString("hex"), corpus.pingSchemaHex);
 
 for (const vector of corpus.vectors) {
     const count = vector.type === "HEX" ? vector.values[0].length / 2 : Array.isArray(vector.values) ? vector.values.length : vector.schema?.length ?? 1;

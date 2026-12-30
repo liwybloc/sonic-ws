@@ -1,5 +1,6 @@
 {
-  "protocolVersion": 25,
+  "protocolVersion": 26,
+  "pingSchemaHex": "28050470696e67010002020201060100130002baf0010205656e756d73000567726f75700000000000",
   "vectors": [
     { "name": "bytes.boundaries", "type": "BYTES", "values": [-128, -1, 0, 1, 127], "hex": "ff010002fe" },
     { "name": "ubytes.boundaries", "type": "UBYTES", "values": [0, 1, 254, 255], "hex": "0001feff" },

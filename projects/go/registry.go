@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 package sonicws
 
 import (
@@ -59,14 +71,26 @@ func (r *Registry) Key(tag string) (byte, bool) {
 	return key, ok
 }
 
-type packetMetadata struct {
-	Schema      []string      `json:"schema,omitempty"`
-	Quantized   *Quantization `json:"quantized,omitempty"`
-	Min         *float64      `json:"min,omitempty"`
-	Max         *float64      `json:"max,omitempty"`
-	Group       *Group        `json:"group,omitempty"`
-	Constructor string        `json:"constructor,omitempty"`
-	Replay      bool          `json:"replay,omitempty"`
+var schemaPacket = Packet{
+	tag: "__internal_schema", object: true, autoFlatten: true,
+	fields: []Field{
+		{Type: UTF16, Min: 1, Max: 1},
+		{Type: Bools, Min: 8, Max: 8},
+		{Type: VarInt, Min: 2, Max: 510},
+		{Type: UBytes, Min: 1, Max: 255},
+		{Type: UVarInt, Min: 1, Max: 1},
+		{Type: JSON, Min: 1, Max: 1},
+		{Type: UTF16, Max: MaxValues},
+		{Type: UTF16, Max: 1},
+		{Type: Doubles, Max: 1},
+		{Type: Doubles, Max: 1},
+		{Type: Doubles, Max: 1},
+	},
+}
+
+type schemaMetadata struct {
+	Enums [][]uint16 `json:"enums"`
+	Group *Group     `json:"group"`
 }
 
 // MarshalBinary encodes the packet table used during negotiation.
@@ -103,166 +127,162 @@ func ParseRegistry(data []byte) (*Registry, error) {
 }
 
 func marshalPacket(p *Packet) ([]byte, error) {
-	var out []byte
-	var err error
-	out, err = putText(out, p.tag)
-	if err != nil {
-		return nil, err
+	enums := make([]any, 0)
+	for _, enum := range packetEnums(p) {
+		encoded, err := marshalEnum(nil, enum)
+		if err != nil {
+			return nil, err
+		}
+		values := make([]any, len(encoded))
+		for n, value := range encoded {
+			values[n] = int(value)
+		}
+		enums = append(enums, values)
 	}
-	flags := byte(0)
-	if p.dontSpread {
-		flags |= 0x80
+	metadata := map[string]any{"enums": enums}
+	if p.group != nil {
+		group := map[string]any{
+			"parent": p.group.Parent, "variant": p.group.Variant, "isParent": p.group.IsParent,
+		}
+		if p.group.Permutation != nil {
+			group["permutation"] = anySlice(p.group.Permutation)
+		}
+		metadata["group"] = group
 	}
-	if p.async {
-		flags |= 0x40
+
+	count := len(p.fields)
+	ranges, types := make([]any, count*2), make([]any, count)
+	for n, field := range p.fields {
+		ranges[n], ranges[count+n], types[n] = int64(field.Min), int64(field.Max), uint64(field.Type)
 	}
-	if p.object {
-		flags |= 0x20
+	var constructor, min, max, scale []any
+	if p.constructor != "" {
+		constructor = []any{p.constructor}
 	}
-	if p.autoFlatten {
-		flags |= 0x10
+	if p.valueMin != nil {
+		min = []any{*p.valueMin}
 	}
-	if p.compress {
-		flags |= 0x08
+	if p.valueMax != nil {
+		max = []any{*p.valueMax}
 	}
-	if p.rereference {
-		flags |= 0x04
+	if p.quantized != nil {
+		scale = []any{p.quantized.Scale}
 	}
-	out = append(out, flags)
-	metadata, err := json.Marshal(packetMetadata{
-		Schema: p.schema, Quantized: p.quantized, Min: p.valueMin, Max: p.valueMax,
-		Group: p.group, Constructor: p.constructor, Replay: p.replay,
+	payload, err := schemaPacket.encode([]any{
+		[]any{p.tag},
+		[]any{p.dontSpread, p.async, p.object, p.autoFlatten, p.compress, p.rereference, p.replay, p.quantized != nil && !p.quantized.DisableErrorTracking},
+		ranges, types, []any{uint64(p.batchMillis)}, []any{metadata},
+		anySlice(p.schema), constructor, min, max, scale,
 	})
 	if err != nil {
 		return nil, err
 	}
-	out = putVarint(out, uint64(len(metadata)))
-	out = append(out, metadata...)
-	out = append(out, p.batchMillis)
-	enums := packetEnums(p)
-	if len(enums) > 255 {
-		return nil, errors.New("sonicws: too many packet enums")
-	}
-	out = append(out, byte(len(enums)))
-	for _, enum := range enums {
-		out, err = marshalEnum(out, enum)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if !p.object {
-		field := p.fields[0]
-		out = putVarint(out, uint64(field.Max))
-		out = putVarint(out, uint64(field.Min))
-		return append(out, byte(field.Type)), nil
-	}
-	out = append(out, byte(len(p.fields)))
-	for _, field := range p.fields {
-		out = putVarint(out, uint64(field.Max))
-	}
-	for _, field := range p.fields {
-		out = putVarint(out, uint64(field.Min))
-	}
-	for _, field := range p.fields {
-		out = append(out, byte(field.Type))
-	}
-	return out, nil
+	return append(putVarint(nil, uint64(len(payload))), payload...), nil
 }
 
 func parsePacket(c *cursor) (*Packet, error) {
-	tag, err := readText(c)
+	size, err := c.size()
 	if err != nil {
 		return nil, err
 	}
-	flags, err := c.byte()
+	payload, err := c.take(size)
 	if err != nil {
 		return nil, err
 	}
-	if flags&0x03 != 0 {
-		return nil, protocolf("packet uses reserved flags")
+	values, err := schemaPacket.decode(payload)
+	if err != nil {
+		return nil, protocolf("invalid packet definition: %v", err)
 	}
-	metadataSize, err := c.size()
+	tags, flags, ranges := values[0].([]any), values[1].([]any), values[2].([]any)
+	types, batches := values[3].([]any), values[4].([]any)
+	metadataValues, ok := values[5].([]any)
+	if len(tags) != 1 || len(flags) != 8 || len(batches) != 1 || !ok || len(metadataValues) != 1 {
+		return nil, protocolf("invalid packet definition fields")
+	}
+
+	if batches[0].(uint64) > math.MaxInt32 {
+		return nil, protocolf("invalid packet batching interval")
+	}
+	tag := tags[0].(string)
+	object := flags[2].(bool)
+	count := len(types)
+	if count == 0 || count > 255 || len(ranges) != count*2 || (!object && count != 1) {
+		return nil, protocolf("invalid packet shape for %q", tag)
+	}
+	metadataJSON, err := json.Marshal(metadataValues[0])
 	if err != nil {
 		return nil, err
 	}
-	metadataData, err := c.take(metadataSize)
-	if err != nil {
-		return nil, err
+	var metadata schemaMetadata
+	if err := json.Unmarshal(metadataJSON, &metadata); err != nil || metadata.Enums == nil {
+		return nil, protocolf("invalid packet metadata for %q", tag)
 	}
-	var metadata packetMetadata
-	if err := json.Unmarshal(metadataData, &metadata); err != nil {
-		return nil, protocolf("invalid packet metadata: %v", err)
-	}
-	batch, err := c.byte()
-	if err != nil {
-		return nil, err
-	}
-	enumCount, err := c.byte()
-	if err != nil {
-		return nil, err
-	}
-	enums := make([]*Enum, int(enumCount))
-	for n := range enums {
-		enums[n], err = parseEnum(c)
-		if err != nil {
-			return nil, err
-		}
-	}
-	object := flags&0x20 != 0
-	count := 1
-	if object {
-		value, err := c.byte()
-		if err != nil {
-			return nil, err
-		}
-		count = int(value)
-		if count == 0 {
-			return nil, protocolf("object packet has no fields")
-		}
-	}
-	maxes := make([]uint32, count)
-	mins := make([]uint32, count)
-	for n := range maxes {
-		value, err := c.varint()
-		if err != nil || value > MaxValues {
-			return nil, protocolf("invalid packet maximum")
-		}
-		maxes[n] = uint32(value)
-	}
-	for n := range mins {
-		value, err := c.varint()
-		if err != nil || value > uint64(maxes[n]) {
-			return nil, protocolf("invalid packet minimum")
-		}
-		mins[n] = uint32(value)
-	}
+
 	fields := make([]Field, count)
 	enumIndex := 0
-	for n := range fields {
-		kind, err := c.byte()
-		if err != nil || !validType(Type(kind)) {
-			return nil, protocolf("invalid packet type %d", kind)
+	for n, value := range types {
+		kind := Type(value.(uint64))
+		min, max := ranges[n].(int64), ranges[count+n].(int64)
+		if !validType(kind) || min < 0 || min > max || max > MaxValues {
+			return nil, protocolf("invalid field type or range for %q", tag)
 		}
-		fields[n] = Field{Type: Type(kind), Min: mins[n], Max: maxes[n]}
-		if fields[n].Type == Enums {
-			if enumIndex == len(enums) {
-				return nil, protocolf("missing enum definition")
+		fields[n] = Field{Type: kind, Min: uint32(min), Max: uint32(max)}
+		if kind != Enums {
+			continue
+		}
+		if enumIndex == len(metadata.Enums) {
+			return nil, protocolf("missing enum definition")
+		}
+		raw := metadata.Enums[enumIndex]
+		encoded := make([]byte, len(raw))
+		for i, value := range raw {
+			if value > math.MaxUint8 {
+				return nil, protocolf("invalid enum byte")
 			}
-			fields[n].Enum = enums[enumIndex]
-			enumIndex++
+			encoded[i] = byte(value)
 		}
+		enumCursor := cursor{data: encoded}
+		fields[n].Enum, err = parseEnum(&enumCursor)
+		if err != nil || !enumCursor.empty() {
+			return nil, protocolf("invalid serialized enum for %q", tag)
+		}
+		enumIndex++
 	}
-	if enumIndex != len(enums) {
+	if enumIndex != len(metadata.Enums) {
 		return nil, protocolf("unused enum definition")
 	}
-	packet, err := NewPacket(PacketConfig{
-		Tag: tag, Fields: fields, Object: object, Schema: metadata.Schema,
-		Quantized: metadata.Quantized, Min: metadata.Min, Max: metadata.Max,
-		Group: metadata.Group, Constructor: metadata.Constructor, Replay: metadata.Replay,
-		DontSpread: flags&0x80 != 0, Async: flags&0x40 != 0, AutoFlatten: flags&0x10 != 0,
-		Rereference: flags&0x04 != 0, Compress: flags&0x08 != 0,
-		BatchMillis: batch,
-	})
+
+	names := values[6].([]any)
+	schema := make([]string, len(names))
+	for n, name := range names {
+		schema[n] = name.(string)
+	}
+	constructors, mins, maxes, scales := values[7].([]any), values[8].([]any), values[9].([]any), values[10].([]any)
+	if len(constructors) > 1 || len(mins) > 1 || len(maxes) > 1 || len(scales) > 1 {
+		return nil, protocolf("invalid optional packet metadata for %q", tag)
+	}
+
+	config := PacketConfig{
+		Tag: tag, Fields: fields, Object: object, Schema: schema, Group: metadata.Group,
+		BatchMillis: uint32(batches[0].(uint64)), Replay: flags[6].(bool),
+		DontSpread: flags[0].(bool), Async: flags[1].(bool), AutoFlatten: flags[3].(bool),
+		Compress: flags[4].(bool), Rereference: flags[5].(bool),
+	}
+	if len(constructors) == 1 {
+		config.Constructor = constructors[0].(string)
+	}
+	if len(mins) == 1 {
+		value := mins[0].(float64)
+		config.Min = &value
+	}
+	if len(maxes) == 1 {
+		value := maxes[0].(float64)
+		config.Max = &value
+	}
+	if len(scales) == 1 {
+		config.Quantized = &Quantization{Scale: scales[0].(float64), DisableErrorTracking: !flags[7].(bool)}
+	}
+	packet, err := NewPacket(config)
 	if err != nil {
 		return nil, protocolf("invalid packet %q: %v", tag, err)
 	}

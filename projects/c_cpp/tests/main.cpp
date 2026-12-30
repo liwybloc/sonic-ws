@@ -26,6 +26,7 @@ int main(int argc, char** argv) try {
         tests::timers();
     if (!suite.empty() && suite != "packets" && suite != "connections" && suite != "timers")
         throw std::invalid_argument("Unknown test suite");
+    std::cout << "All tests passed!" << std::endl;
     return 0;
 } catch (const std::exception& error) {
     std::cerr << "SonicWS native test failed: " << error.what() << '\n';

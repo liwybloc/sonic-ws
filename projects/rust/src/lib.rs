@@ -1,4 +1,16 @@
-//! Native Rust runtime for SonicWS protocol version 25.
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
+//! Native Rust runtime for SonicWS protocol version 26.
 //!
 //! [`Packet`] and [`PacketRegistry`] are transport-independent. [`Client`] and
 //! [`Server`] add an asynchronous WebSocket transport using Tokio.
@@ -27,4 +39,4 @@ pub use sonic_ws_core::{PacketType, SonicValue};
 pub use variant_permutation::VariantPermutation;
 
 /// SonicWS wire protocol version supported by this crate.
-pub const PROTOCOL_VERSION: u8 = 25;
+pub const PROTOCOL_VERSION: u8 = 26;

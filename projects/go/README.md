@@ -1,6 +1,6 @@
 # SonicWS for Go
 
-The Go package implements protocol 25 with `coder/websocket` and the shared Rust codec running in `wazero`. It has no cgo requirement.
+The Go package implements protocol 26 with `coder/websocket` and the shared Rust codec running in `wazero`. It has no cgo requirement.
 
 ```sh
 go get github.com/liwybloc/sonic-ws/projects/go

@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Lily (liwybloc)
+#
+# Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+# or inclusion in a paid product or service is prohibited without prior
+# written permission from the copyright holder.
+#
+# See the LICENSE file in the project root for the full license terms.
+#
+# License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+
 
 set -euo pipefail
 
@@ -9,6 +19,7 @@ TS="$ROOT/projects/ts"
 PY="$ROOT/projects/py"
 GO="$ROOT/projects/go"
 GO_WASM="$GO/internal/core/core.wasm"
+CPP="$ROOT/projects/c_cpp"
 
 python_for_tests() {
     local candidate
@@ -62,6 +73,7 @@ Build commands:
   py-sdist     Build only the self-contained Python source distribution
   go           Build the Go codec and package
   go-core      Rebuild the embedded Go WASM codec
+  cpp          Build the C++ implementation using CMake
 
 Test and packaging commands:
   test         Run Rust, Node, browser, Python, and Go tests
@@ -70,6 +82,7 @@ Test and packaging commands:
   test-web     Run the browser/WASM end-to-end suite
   test-py      Run Python codec, parity, integration, and runtime tests
   test-go      Run the Go tests
+  test-cpp     Run the C/C++ native test suite
   test_compat  Run one compatibility peer (language plus --host or --client)
   conformance  Run the shared Node, Python, and Go golden-vector corpus
   pack-node    Build and create the npm tarball
@@ -126,6 +139,11 @@ build_go() {
     (cd "$GO" && go build ./...)
 }
 
+build_cpp() {
+    cmake -S "$CPP" -B "$CPP/build" -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$CPP/build" --config Release --parallel
+}
+
 test_rust() {
     cargo test --manifest-path "$CORE/Cargo.toml"
     cargo test --manifest-path "$RUST/Cargo.toml"
@@ -141,6 +159,16 @@ test_web() {
 
 test_go() {
     (cd "$GO" && go test ./...)
+}
+
+test_cpp() {
+    cmake -S "$CPP" -B "$CPP/build" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DSONIC_WS_BUILD_TESTS=ON
+
+    cmake --build "$CPP/build" --config Release --parallel
+
+    ctest --test-dir "$CPP/build" --output-on-failure
 }
 
 test_python() {
@@ -204,6 +232,11 @@ static_checks() {
     (cd "$TS" && npx tsc --noEmit)
     python3 -m compileall -q "$PY/src" "$PY/tests"
     (cd "$GO" && go vet ./...)
+
+    cmake -S "$CPP" -B "$CPP/build-check" \
+        -DCMAKE_BUILD_TYPE=Debug \
+        -DSONIC_WS_BUILD_TESTS=ON
+    cmake --build "$CPP/build-check" --parallel
 }
 
 command="${1:-help}"
@@ -214,6 +247,7 @@ case "$command" in
         build_ts
         build_python
         build_go
+        build_cpp
         ;;
     rust)
         build_rust
@@ -248,12 +282,16 @@ case "$command" in
     go-core)
         build_go_core
         ;;
+    cpp|c++|cxx)
+        build_cpp
+        ;;
     test)
         test_rust
         test_node
         test_web
         test_python
         test_go
+        test_cpp
         ;;
     test-rust)
         test_rust
@@ -269,6 +307,9 @@ case "$command" in
         ;;
     test-go)
         test_go
+        ;;
+    test-cpp)
+        test_cpp
         ;;
     test_compat|test-compat)
         shift

@@ -15,8 +15,10 @@
 #include <charconv>
 #include <chrono>
 #include <future>
+#include <iostream>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string_view>
 
 #include "detail/backend.h"
@@ -31,6 +33,19 @@ namespace tests {
 
         constexpr auto host = "127.0.0.1";
         constexpr std::uint32_t wait_ms = 2000;
+
+        class CapturedLog {
+            std::ostringstream _output;
+            std::streambuf* _previous = std::clog.rdbuf(_output.rdbuf());
+
+        public:
+            CapturedLog() = default;
+            CapturedLog(const CapturedLog&) = delete;
+            CapturedLog& operator=(const CapturedLog&) = delete;
+            ~CapturedLog() { std::clog.rdbuf(_previous); }
+
+            [[nodiscard]] std::string str() const { return _output.str(); }
+        };
 
         int availablePort() {
             constexpr std::string_view address = "127.0.0.1:0";
@@ -173,6 +188,7 @@ namespace tests {
         }
 
         void malformedPacket() {
+            const CapturedLog log;
             const PacketCollection requests({
                 PacketSchema({{"tag", "request"}, {"type", types::VARINT}})
             });
@@ -192,6 +208,8 @@ namespace tests {
             require(connection.raw_send(PacketBytes{1, 128}), "Could not queue malformed test frame");
             require(server_closed.wait_for(2s) == std::future_status::ready, "Malformed packet did not close the connection");
             require(received == 0, "Malformed frame reached packet handlers");
+            server.close();
+            require(log.str().starts_with("SonicWS client poll failed:"), "Malformed packet did not produce a poll diagnostic");
         }
 
         struct TimerCounts {

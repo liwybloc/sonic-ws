@@ -1,11 +1,27 @@
-use std::{collections::HashMap, sync::Arc};
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock},
+};
 
 use sonic_ws_core::{
-    PacketDef, PacketSchema, PacketType, SchemaLimit, SchemaType,
+    PacketDef, PacketSchema, PacketType, SchemaLimit, SchemaType, SonicValue,
+    codec::{decode::decode_packet, encode::encode_packet, validate::validate_packet},
     enums::{EnumPackage, EnumValue},
 };
 
-use crate::{Error, Packet, Result, packet::Metadata};
+use crate::{Error, Group, Packet, Quantization, Result, json, packet::Metadata};
 
 /// Ordered packet table used to map tags to one-byte wire keys.
 #[derive(Debug, Clone, Default)]
@@ -143,131 +159,303 @@ impl PacketRegistry {
         let mut cursor = Cursor::new(bytes);
         let mut packets = Vec::new();
         while !cursor.is_empty() {
+            if packets.len() == 254 {
+                return Err(Error::Protocol("too many packets".into()));
+            }
             packets.push(deserialize_packet(&mut cursor)?);
         }
         Self::new(packets)
     }
 }
 
-fn serialize_packet(packet: &Packet, out: &mut Vec<u8>) -> Result<()> {
-    write_latin1(&packet.definition.tag, out)?;
-    let schema = &packet.definition.schema;
-    let flags = [
-        schema.dont_spread,
-        false,
-        schema.object,
-        schema.auto_flatten,
-        schema.gzip_compression,
-        schema.rereference,
-    ]
-    .into_iter()
-    .enumerate()
-    .fold(0_u8, |byte, (index, value)| {
-        byte | (u8::from(value) << (7 - index))
-    });
-    out.push(flags);
-
-    let metadata = serde_json::to_vec(&packet.metadata())?;
-    write_varint(metadata.len() as u64, out);
-    out.extend(metadata);
-    out.push(
-        u8::try_from(schema.data_batching)
-            .map_err(|_| Error::Schema("batching delay must fit in one byte".into()))?,
-    );
-    out.push(
-        u8::try_from(packet.definition.enum_data.len())
-            .map_err(|_| Error::Schema("too many enum packages".into()))?,
-    );
-    for package in &packet.definition.enum_data {
-        serialize_enum(package, out)?;
+static SCHEMA_PACKET: LazyLock<PacketDef> = LazyLock::new(|| {
+    use PacketType::*;
+    PacketDef {
+        tag: "__internal_schema".into(),
+        schema: PacketSchema {
+            object: true,
+            packet_type: SchemaType::Object(vec![
+                StringsUtf16,
+                Booleans,
+                VarInt,
+                UBytes,
+                UVarInt,
+                Reserved16,
+                StringsUtf16,
+                StringsUtf16,
+                Doubles,
+                Doubles,
+                Doubles,
+            ]),
+            data_min: SchemaLimit::Object(vec![1, 8, 2, 1, 1, 1, 0, 0, 0, 0, 0]),
+            data_max: SchemaLimit::Object(vec![1, 8, 510, 255, 1, u64::MAX, 2_048_383, 1, 1, 1, 1]),
+            data_batching: 0,
+            max_batch_size: 0,
+            dont_spread: false,
+            auto_flatten: false,
+            gzip_compression: false,
+            rereference: false,
+        },
+        enum_data: Vec::new(),
     }
+});
 
-    match (&schema.packet_type, &schema.data_max, &schema.data_min) {
-        (SchemaType::Single(kind), SchemaLimit::Single(max), SchemaLimit::Single(min)) => {
-            write_varint(*max, out);
-            write_varint(*min, out);
-            out.push(*kind as u8);
-        }
-        (SchemaType::Object(types), SchemaLimit::Object(maxes), SchemaLimit::Object(mins)) => {
-            if types.len() != maxes.len() || types.len() != mins.len() || types.len() > 255 {
-                return Err(Error::Schema("object schema lengths do not match".into()));
-            }
-            out.push(types.len() as u8);
-            for max in maxes {
-                write_varint(*max, out);
-            }
-            for min in mins {
-                write_varint(*min, out);
-            }
-            out.extend(types.iter().map(|kind| *kind as u8));
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SchemaMetadata {
+    enums: Vec<Vec<u8>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<Group>,
+}
+
+fn serialize_packet(packet: &Packet, out: &mut Vec<u8>) -> Result<()> {
+    use SonicValue::*;
+    let schema = &packet.definition.schema;
+    let (types, mins, maxes) = match (&schema.packet_type, &schema.data_min, &schema.data_max) {
+        (SchemaType::Single(kind), SchemaLimit::Single(min), SchemaLimit::Single(max)) => (
+            std::slice::from_ref(kind),
+            std::slice::from_ref(min),
+            std::slice::from_ref(max),
+        ),
+        (SchemaType::Object(types), SchemaLimit::Object(mins), SchemaLimit::Object(maxes))
+            if !types.is_empty()
+                && types.len() <= 255
+                && types.len() == mins.len()
+                && types.len() == maxes.len() =>
+        {
+            (types.as_slice(), mins.as_slice(), maxes.as_slice())
         }
         _ => {
             return Err(Error::Schema(
                 "schema type and range shapes do not match".into(),
             ));
         }
-    }
+    };
+    let flags = [
+        schema.dont_spread,
+        packet.asynchronous,
+        schema.object,
+        schema.auto_flatten,
+        schema.gzip_compression,
+        schema.rereference,
+        packet.replay,
+        packet
+            .quantized
+            .is_some_and(|settings| settings.track_error),
+    ];
+    let enums = packet
+        .definition
+        .enum_data
+        .iter()
+        .map(|package| {
+            let mut bytes = Vec::new();
+            serialize_enum(package, &mut bytes)?;
+            Ok(bytes)
+        })
+        .collect::<Result<_>>()?;
+    let metadata = serde_json::to_value(SchemaMetadata {
+        enums,
+        group: packet.group.clone(),
+    })?;
+    let batching = u32::try_from(schema.data_batching)
+        .map_err(|_| Error::Schema("negative batching interval".into()))?;
+    let ranges = mins
+        .iter()
+        .chain(maxes)
+        .map(|&value| {
+            i32::try_from(value)
+                .map(|value| I64(i64::from(value)))
+                .map_err(|_| Error::Schema("packet range exceeds signed 32 bits".into()))
+        })
+        .collect::<Result<_>>()?;
+    let payload = encode_packet(
+        &SCHEMA_PACKET,
+        &Array(vec![
+            Array(vec![String(packet.definition.tag.clone())]),
+            Array(flags.into_iter().map(Bool).collect()),
+            Array(ranges),
+            Array(types.iter().map(|kind| U64(*kind as u64)).collect()),
+            Array(vec![U64(u64::from(batching))]),
+            Bytes(json::encode(&serde_json::Value::Array(vec![metadata]))?),
+            Array(
+                packet
+                    .fields
+                    .iter()
+                    .flatten()
+                    .cloned()
+                    .map(String)
+                    .collect(),
+            ),
+            Array(packet.constructor.iter().cloned().map(String).collect()),
+            Array(packet.value_range.min.into_iter().map(F64).collect()),
+            Array(packet.value_range.max.into_iter().map(F64).collect()),
+            Array(
+                packet
+                    .quantized
+                    .into_iter()
+                    .map(|settings| F64(settings.scale))
+                    .collect(),
+            ),
+        ]),
+    )?;
+    write_varint(payload.len() as u64, out);
+    out.extend(payload);
     Ok(())
 }
 
 fn deserialize_packet(cursor: &mut Cursor<'_>) -> Result<Packet> {
-    let tag = cursor.read_latin1()?;
-    let flags = cursor.u8()?;
-    let metadata_length = cursor.varint_usize()?;
-    let metadata: Metadata = serde_json::from_slice(cursor.take(metadata_length)?)?;
-    let batching = i32::from(cursor.u8()?);
-    let enum_count = cursor.u8()?;
-    let mut enums = Vec::with_capacity(enum_count as usize);
-    for _ in 0..enum_count {
-        enums.push(deserialize_enum(cursor)?);
+    use SonicValue::*;
+    let invalid = || Error::Protocol("invalid packet definition".into());
+    let length = cursor.varint_usize()?;
+    let payload = cursor.take(length)?;
+    validate_packet(&SCHEMA_PACKET, payload)?;
+    let Array(fields) = decode_packet(&SCHEMA_PACKET, payload)? else {
+        return Err(invalid());
+    };
+    let [
+        Array(tags),
+        Array(flags),
+        Array(ranges),
+        Array(kinds),
+        Array(batches),
+        Bytes(metadata),
+        Array(names),
+        Array(constructors),
+        Array(mins),
+        Array(maxes),
+        Array(scales),
+    ]: [_; 11] = fields.try_into().map_err(|_| invalid())?
+    else {
+        return Err(invalid());
+    };
+    let [String(tag)] = tags.as_slice() else {
+        return Err(invalid());
+    };
+    let [
+        Bool(dont_spread),
+        Bool(asynchronous),
+        Bool(object),
+        Bool(auto_flatten),
+        Bool(gzip_compression),
+        Bool(rereference),
+        Bool(replay),
+        Bool(track_error),
+    ] = flags.as_slice()
+    else {
+        return Err(invalid());
+    };
+    let [U64(batch)] = batches.as_slice() else {
+        return Err(invalid());
+    };
+    let batching = i32::try_from(*batch).map_err(|_| invalid())?;
+    let [metadata]: [SchemaMetadata; 1] = serde_json::from_value(json::decode(&metadata)?)?;
+    let enum_data = metadata
+        .enums
+        .iter()
+        .map(|bytes| {
+            let mut cursor = Cursor::new(bytes);
+            let package = deserialize_enum(&mut cursor)?;
+            if !cursor.is_empty() {
+                return Err(invalid());
+            }
+            Ok(package)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let types = kinds
+        .iter()
+        .map(|value| match value {
+            U64(kind) => packet_type(u8::try_from(*kind).map_err(|_| invalid())?),
+            _ => Err(invalid()),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let count = types.len();
+    if count == 0
+        || ranges.len() != count * 2
+        || (!object && count != 1)
+        || types
+            .iter()
+            .filter(|&&kind| kind == PacketType::Enums)
+            .count()
+            != enum_data.len()
+    {
+        return Err(invalid());
     }
-
-    let object = flags & 0x20 != 0;
-    let (packet_type, data_min, data_max) = if object {
-        let count = cursor.u8()? as usize;
-        let maxes = (0..count)
-            .map(|_| cursor.varint())
-            .collect::<Result<Vec<_>>>()?;
-        let mins = (0..count)
-            .map(|_| cursor.varint())
-            .collect::<Result<Vec<_>>>()?;
-        let types = (0..count)
-            .map(|_| packet_type(cursor.u8()?))
-            .collect::<Result<Vec<_>>>()?;
+    let ranges = ranges
+        .iter()
+        .map(|value| match value {
+            I64(value) if (0..=2_048_383).contains(value) => Ok(*value as u64),
+            _ => Err(invalid()),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let (data_mins, data_maxes) = ranges.split_at(count);
+    if data_mins.iter().zip(data_maxes).any(|(min, max)| min > max) {
+        return Err(invalid());
+    }
+    let (packet_type, data_min, data_max) = if *object {
         (
             SchemaType::Object(types),
-            SchemaLimit::Object(mins),
-            SchemaLimit::Object(maxes),
+            SchemaLimit::Object(data_mins.to_vec()),
+            SchemaLimit::Object(data_maxes.to_vec()),
         )
     } else {
-        let max = cursor.varint()?;
-        let min = cursor.varint()?;
         (
-            SchemaType::Single(packet_type(cursor.u8()?)?),
-            SchemaLimit::Single(min),
-            SchemaLimit::Single(max),
+            SchemaType::Single(types[0]),
+            SchemaLimit::Single(data_mins[0]),
+            SchemaLimit::Single(data_maxes[0]),
         )
     };
-
-    Ok(Packet::from_parts(
+    let names = names
+        .into_iter()
+        .map(|value| match value {
+            String(value) => Ok(value),
+            _ => Err(invalid()),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let constructor = match constructors.as_slice() {
+        [] => None,
+        [String(value)] => Some(value.clone()),
+        _ => return Err(invalid()),
+    };
+    let optional_number = |values: &[SonicValue]| match values {
+        [] => Ok(None),
+        [F64(value)] if value.is_finite() => Ok(Some(*value)),
+        _ => Err(invalid()),
+    };
+    let scale = optional_number(&scales)?;
+    if scale.is_some_and(|value| value <= 0.0) {
+        return Err(invalid());
+    }
+    let mut packet = Packet::from_parts(
         PacketDef {
-            tag,
+            tag: tag.clone(),
             schema: PacketSchema {
-                object,
+                object: *object,
                 packet_type,
                 data_min,
                 data_max,
                 data_batching: batching,
                 max_batch_size: 10,
-                dont_spread: flags & 0x80 != 0,
-                auto_flatten: flags & 0x10 != 0,
-                gzip_compression: flags & 0x08 != 0,
-                rereference: flags & 0x04 != 0,
+                dont_spread: *dont_spread,
+                auto_flatten: *auto_flatten,
+                gzip_compression: *gzip_compression,
+                rereference: *rereference,
             },
-            enum_data: enums,
+            enum_data,
         },
-        metadata,
-    ))
+        Metadata {
+            schema: (!names.is_empty()).then_some(names),
+            quantized: scale.map(|scale| Quantization {
+                scale,
+                track_error: *track_error,
+            }),
+            min: optional_number(&mins)?,
+            max: optional_number(&maxes)?,
+            group: metadata.group,
+            constructor,
+            replay: *replay,
+        },
+    );
+    packet.asynchronous = *asynchronous;
+    Ok(packet)
 }
 
 fn serialize_enum(package: &EnumPackage, out: &mut Vec<u8>) -> Result<()> {

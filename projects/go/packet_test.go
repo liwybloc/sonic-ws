@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 package sonicws
 
 import (
@@ -11,7 +23,8 @@ import (
 )
 
 type goldenFile struct {
-	ProtocolVersion byte `json:"protocolVersion"`
+	ProtocolVersion byte   `json:"protocolVersion"`
+	PingSchemaHex   string `json:"pingSchemaHex"`
 	Vectors         []struct {
 		Name        string         `json:"name"`
 		Type        string         `json:"type"`
@@ -34,6 +47,17 @@ func TestGoldenVectors(t *testing.T) {
 	}
 	if file.ProtocolVersion != Version {
 		t.Fatalf("protocol version is %d", file.ProtocolVersion)
+	}
+	schema, err := hex.DecodeString(file.PingSchemaHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := ParseRegistry(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := registry.Packet("ping"); !ok || registry.Len() != 1 {
+		t.Fatal("expected a single ping packet")
 	}
 	for _, vector := range file.Vectors {
 		t.Run(vector.Name, func(t *testing.T) {

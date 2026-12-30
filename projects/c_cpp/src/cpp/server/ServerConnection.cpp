@@ -16,6 +16,24 @@
 
 namespace sonic_ws::server {
 
+    Connection::TimerId ServerConnection::timeout(Connection::TimerCallback callback,
+                                                  std::uint32_t delay_ms, bool call_on_close) const {
+        return _state->timeout(std::move(callback), delay_ms, call_on_close);
+    }
+
+    Connection::TimerId ServerConnection::interval(Connection::TimerCallback callback,
+                                                   std::uint32_t delay_ms, bool call_on_close) const {
+        return _state->interval(std::move(callback), delay_ms, call_on_close);
+    }
+
+    void ServerConnection::clearTimeout(Connection::TimerId id) const {
+        _state->clearTimeout(id);
+    }
+
+    void ServerConnection::clearInterval(Connection::TimerId id) const {
+        _state->clearInterval(id);
+    }
+
     void ServerConnection::on_close(std::function<void()> handler) const {
         {
             const std::lock_guard lock(_state->mutex);
@@ -33,7 +51,7 @@ namespace sonic_ws::server {
     }
 
     void ServerConnection::notify_closed() const {
-        static_cast<Connection&>(*_state) = Connection{};
+        _state->disconnect();
         std::vector<std::function<void()>> handlers;
         {
             const std::lock_guard lock(_state->mutex);

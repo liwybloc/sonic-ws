@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -80,6 +92,7 @@ pub struct Packet {
     pub group: Option<Group>,
     pub constructor: Option<String>,
     pub replay: bool,
+    pub(crate) asynchronous: bool,
     pub rate_limit: u32,
     pub enabled: bool,
     quantization_error: Mutex<HashMap<u64, Vec<f64>>>,
@@ -95,6 +108,7 @@ impl Clone for Packet {
             group: self.group.clone(),
             constructor: self.constructor.clone(),
             replay: self.replay,
+            asynchronous: self.asynchronous,
             rate_limit: self.rate_limit,
             enabled: self.enabled,
             quantization_error: Mutex::new(HashMap::new()),
@@ -128,6 +142,7 @@ impl Packet {
             group: metadata.group,
             constructor: metadata.constructor,
             replay: metadata.replay,
+            asynchronous: false,
             rate_limit: 0,
             enabled: true,
             quantization_error: Mutex::new(HashMap::new()),
@@ -146,18 +161,6 @@ impl Packet {
         validate_packet(&self.definition, bytes)?;
         let decoded = decode_packet(&self.definition, bytes)?;
         self.finish_receive(decoded)
-    }
-
-    pub(crate) fn metadata(&self) -> Metadata {
-        Metadata {
-            schema: self.fields.clone(),
-            quantized: self.quantized,
-            min: self.value_range.min,
-            max: self.value_range.max,
-            group: self.group.clone(),
-            constructor: self.constructor.clone(),
-            replay: self.replay,
-        }
     }
 
     fn prepare_send(&self, value: &SonicValue, connection_id: u64) -> Result<SonicValue> {
@@ -693,6 +696,7 @@ impl PacketBuilder {
             group: self.group,
             constructor: None,
             replay: self.replay,
+            asynchronous: false,
             rate_limit: self.rate_limit,
             enabled: self.enabled,
             quantization_error: Mutex::new(HashMap::new()),

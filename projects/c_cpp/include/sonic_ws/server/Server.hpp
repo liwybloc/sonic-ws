@@ -2,9 +2,12 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <thread>
 
 #include "../packets/PacketCollection.hpp"
 #include "../util/Utils.hpp"
+#include "ServerConnection.hpp"
 
 struct swb_listener;
 
@@ -27,7 +30,15 @@ namespace sonic_ws {
         utils::IPv4 _host{};
 
         packets::PacketCollection _cp, _sp;
-        std::unique_ptr<swb_listener, ListenerDeleter> _listener;
+        mutable std::mutex _lifecycle;
+        std::shared_ptr<swb_listener> _listener;
+        std::function<void(server::ServerConnection)> _connect_handler;
+        std::jthread _worker;
+
+        static void run(std::stop_token stop, std::shared_ptr<swb_listener> listener,
+                        const std::shared_ptr<const packets::PacketCodec>& inbound,
+                        const std::shared_ptr<const packets::PacketCodec>& outbound,
+                        const std::function<void(server::ServerConnection)>& handler);
 
     public:
 
@@ -38,6 +49,8 @@ namespace sonic_ws {
         [[nodiscard]] packets::PacketCollection client_packets() const { return _cp; }
         [[nodiscard]] packets::PacketCollection server_packets() const { return _sp; }
 
+        // Register before listen(). Callbacks run on the server worker.
+        void on_connect(std::function<void(server::ServerConnection)> handler);
         void listen();
         void close() noexcept;
 

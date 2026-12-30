@@ -1,6 +1,6 @@
-# SonicWS protocol version 25
+# SonicWS protocol version 26
 
-Version 25 assigns the previously invalid single-byte CONTROL frame `[0]` to portable idle heartbeats. Because version 24 peers reject that frame, heartbeat-capable runtimes negotiate version 25 and fail clearly instead of attempting mixed-version operation.
+Version 26 encodes each handshake and manifest schema record as a SonicWS object packet. Peers reject mismatched protocol versions before decoding the packet tables.
 
 All integers described as varints use unsigned base-128 little-endian groups. Packet keys are one byte. Key `0` is reserved for control frames; user packet tables are indexed from `1` through `254`.
 
@@ -51,7 +51,23 @@ Unknown or malformed control frames close with `INVALID_DATA`.
 
 ## Packet schema records
 
-Each packet record contains its Latin-1 tag, packed flags, a length-prefixed UTF-8 JSON metadata object, batching interval, enum packages, value-count limits, and packet type IDs. Object packets contain one type and range per sector. Metadata currently carries field schema, quantization, logical min/max, group metadata, local constructor name, and replay eligibility.
+Each packet record is a varint byte length followed by an uncompressed SonicWS object packet payload. The payload has no packet key. Its sectors use the standard object packet framing and appear in this order.
+
+| Sector | Packet type | Values |
+|---|---|---|
+| Tag | STRINGS_UTF16 | One packet tag |
+| Flags | BOOLEANS | Eight flags in order: don't spread, async, object, auto-flatten, gzip, rereference, replay, quantization error tracking |
+| Ranges | VARINT | One minimum per type, then one maximum per type |
+| Types | UBYTES | One type ID for a scalar packet, up to 255 for an object packet |
+| Batching | UVARINT | One batching interval in milliseconds, from 0 through 2³¹ − 1 |
+| Metadata | JSON | A single-element array containing an object with `enums` and optional `group` |
+| Fields | STRINGS_UTF16 | Ordered field names |
+| Constructor | STRINGS_UTF16 | Zero or one local constructor name |
+| Value minimum | DOUBLES | Zero or one logical minimum |
+| Value maximum | DOUBLES | Zero or one logical maximum |
+| Quantization scale | DOUBLES | Zero or one scale |
+
+The metadata's `enums` array contains one byte array per ENUMS type in schema order. Each byte array starts with a one-byte Latin-1 tag length, the tag, and a one-byte value count. Each value has a one-byte text length, a one-byte type ID, and Latin-1 text. Enum value type IDs 0 through 4 represent string, number, boolean, undefined, and null, respectively. The optional `group` holds `parent`, `variant`, `isParent`, and optional `permutation`.
 
 Packet manifests prepend `SWSM`, protocol version, and the client-table byte length to the same two serialized packet tables.
 

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 /* Stable dependency-free ABI consumed by projects/py/src/sonic_ws/_core.py. */
 use crate::{
     PacketDef, PacketSchema, PacketType, SchemaLimit, SchemaType, SonicValue, batching,
@@ -82,7 +94,9 @@ fn packet(value: u8, cap: u64) -> Option<PacketDef> {
     })
 }
 fn input<'a>(data: *const u8, len: usize) -> Option<&'a [u8]> {
-    if data.is_null() && len > 0 {
+    if len == 0 {
+        Some(&[])
+    } else if data.is_null() {
         None
     } else {
         Some(unsafe { slice::from_raw_parts(data, len) })

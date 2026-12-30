@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Lily (liwybloc)
+ *
+ * Licensed for personal, non-commercial use only. Commercial use, redistribution, sublicensing, sale, rental, lease,
+ * or inclusion in a paid product or service is prohibited without prior
+ * written permission from the copyright holder.
+ *
+ * See the LICENSE file in the project root for the full license terms.
+ *
+ * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
+ */
+
 package sonicws
 
 import (
@@ -108,7 +120,7 @@ type PacketConfig struct {
 	AutoFlatten bool
 	Rereference bool
 	Compress    bool
-	BatchMillis byte
+	BatchMillis uint32
 	MaxBatch    int
 }
 
@@ -129,7 +141,7 @@ type Packet struct {
 	autoFlatten bool
 	rereference bool
 	compress    bool
-	batchMillis byte
+	batchMillis uint32
 	maxBatch    int
 
 	quantMu  sync.Mutex
@@ -138,6 +150,9 @@ type Packet struct {
 
 // NewPacket validates config and builds a packet.
 func NewPacket(config PacketConfig) (*Packet, error) {
+	if config.BatchMillis > math.MaxInt32 {
+		return nil, errors.New("sonicws: batching interval exceeds signed 32 bits")
+	}
 	if config.Tag == "" {
 		return nil, errors.New("sonicws: packet tag is required")
 	}

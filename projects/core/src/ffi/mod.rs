@@ -11,8 +11,6 @@
  * License-Identifier: LicenseRef-Lily-Personal-NonCommercial-2026
  */
 
-#[cfg(feature = "c-api")]
-pub mod c_api;
 #[cfg(feature = "python")]
 pub mod python;
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
