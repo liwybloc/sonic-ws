@@ -12,18 +12,20 @@ name: Python
 
 on:
   push:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/python.yml"
       - "build.sh"
-      - "projects/core/**"
-      - "projects/py/**"
       - "protocol/golden-vectors.json"
   pull_request:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/python.yml"
       - "build.sh"
-      - "projects/core/**"
-      - "projects/py/**"
       - "protocol/golden-vectors.json"
 
 permissions:
@@ -34,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: ./bootstrap.sh
+        working-directory: .
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

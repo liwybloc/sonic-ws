@@ -12,18 +12,20 @@ name: TypeScript
 
 on:
   push:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/typescript.yml"
       - "build.sh"
-      - "projects/core/**"
-      - "projects/ts/**"
       - "protocol/golden-vectors.json"
   pull_request:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/typescript.yml"
       - "build.sh"
-      - "projects/core/**"
-      - "projects/ts/**"
       - "protocol/golden-vectors.json"
 
 permissions:
@@ -37,6 +39,8 @@ jobs:
         working-directory: projects/ts
     steps:
       - uses: actions/checkout@v4
+      - run: ./bootstrap.sh
+        working-directory: .
       - uses: actions/setup-node@v4
         with:
           node-version: 22

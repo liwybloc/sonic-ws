@@ -12,17 +12,17 @@ name: TypeScript adapters
 
 on:
   push:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/adapters.yml"
-      - "projects/adapters-ts/**"
-      - "projects/core/**"
-      - "projects/ts/**"
   pull_request:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/adapters.yml"
-      - "projects/adapters-ts/**"
-      - "projects/core/**"
-      - "projects/ts/**"
 
 permissions:
   contents: read
@@ -53,6 +53,8 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+      - run: ./bootstrap.sh
+        working-directory: .
       - uses: actions/setup-node@v4
         with:
           node-version: 22

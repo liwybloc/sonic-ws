@@ -115,16 +115,17 @@ sonic-ws = { path = "projects/rust" }
 ```
 Go:
 ```sh
-go get github.com/liwybloc/sonic-ws/projects/go
+go get github.com/liwybloc/sonic-ws/projects/go@project/go
 ```
 
 ## BUILDING AND TESTING
 
 Building requires Node.js, Go, Rust with the `wasm32-unknown-unknown` target, and `wasm-pack`.
 
-From the repository root, use the build dispatcher:
+From a checkout of `main`, populate `projects/` before building:
 
 ```sh
+./bootstrap.sh       # Check out the revisions in projects.lock
 ./build.sh all       # Build every project
 ./build.sh rust      # Shared core and native Rust runtime
 ./build.sh core      # Shared codec core only
@@ -147,9 +148,20 @@ npm run test_node   # Node end-to-end packet tests
 npm run test_web    # Headless browser/WASM end-to-end tests
 ```
 
-The workspace is split into `projects/core`, `projects/rust`, `projects/ts`, `projects/py`, and `projects/go`.
-Each project owns its source, tests, and packaging configuration. Shared browser
+`projects.lock` pins the shared core and each language project to a commit.
+The TypeScript branch also contains `projects/adapters-ts`. Shared browser
 artifacts remain at `bundled/bundle.js` and `bundled/bundle.wasm`.
+
+Rerun `./bootstrap.sh` after pulling changes to `projects.lock`. Bootstrap
+preserves local project edits and stops if an update would overwrite them.
+Use `./bootstrap.sh <remote>` if the project branches live on a remote
+other than `origin`.
+
+Commit project changes on their `project/*` branches. For example, create a
+separate checkout for TypeScript with
+`git worktree add ../sonic-ws-ts project/ts` after fetching that branch.
+Publish the project branch before updating its commit in `projects.lock` on
+`main`. CI checks out the pinned commits before running the builds.
 
 Build or install the Python project separately:
 
@@ -161,8 +173,8 @@ Full API documentation:
 
 - [TypeScript / Node / browser](docs/ts/README.md)
 - [Python](docs/py/README.md)
-- [Native Rust](projects/rust/README.md)
-- [Go](projects/go/README.md)
+- [Native Rust](../../tree/project/rust/projects/rust/README.md)
+- [Go](../../tree/project/go/projects/go/README.md)
 - [Protocol version 26](docs/protocol.md)
 - [Production defaults](docs/defaults.md)
 - [Authentication and recovery](docs/authentication.md)
@@ -208,7 +220,6 @@ Arbitrary chat strings and already-compressed or highly dynamic JSON may see lit
 ## PLANNED FEATURES
 - Better encoding for the first packet that sends packet information
 - Publish the Rust core as a standalone, documented crate
-- Create branches for each project rather than spamming everything in /projects/
 
 ## API AND PROTOCOL STABILITY
 

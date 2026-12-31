@@ -12,18 +12,20 @@ name: Go
 
 on:
   push:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/go.yml"
       - "build.sh"
-      - "projects/core/**"
-      - "projects/go/**"
       - "protocol/golden-vectors.json"
   pull_request:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/go.yml"
       - "build.sh"
-      - "projects/core/**"
-      - "projects/go/**"
       - "protocol/golden-vectors.json"
 
 permissions:
@@ -37,6 +39,8 @@ jobs:
         working-directory: projects/go
     steps:
       - uses: actions/checkout@v4
+      - run: ./bootstrap.sh
+        working-directory: .
       - uses: actions/setup-go@v5
         with:
           go-version-file: projects/go/go.mod
@@ -50,6 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: ./bootstrap.sh
+        working-directory: .
       - uses: actions/setup-go@v5
         with:
           go-version-file: projects/go/go.mod

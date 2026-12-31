@@ -12,15 +12,17 @@ name: Rust
 
 on:
   push:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/rust.yml"
-      - "projects/core/**"
-      - "projects/rust/**"
   pull_request:
+    branches: [main]
     paths:
+      - "projects.lock"
+      - "bootstrap.sh"
       - ".github/workflows/rust.yml"
-      - "projects/core/**"
-      - "projects/rust/**"
 
 permissions:
   contents: read
@@ -30,6 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: ./bootstrap.sh
+        working-directory: .
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

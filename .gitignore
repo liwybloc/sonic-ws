@@ -199,3 +199,5 @@ examples/3d-world/node_modules
 
 todo.txt
 add_license.sh
+# Project checkouts managed by bootstrap.sh
+/projects/

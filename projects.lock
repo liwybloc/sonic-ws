@@ -1,0 +1,7 @@
+# Branch Commit Project directories
+project/core c7f70248e79cd88ece08d880471a0a746e462490 core
+project/rust 9c5c1f51241055b80d67f3ecfd53ed41c72a94ce rust
+project/ts f23516a48eee1b0e922f62e112a2073bb513872c ts adapters-ts
+project/py f43af1041004ac247f79623eb0a4fa7f15f25523 py
+project/go 1abc583209f455ed3788501e10c6604ccffef926 go
+project/c_cpp 76b651154b7a60374d17494b8461c98d44b87841 c_cpp
